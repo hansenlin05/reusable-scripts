@@ -2,12 +2,13 @@
 
 The expected hit rate for a rule is k/m when the rule flags k of m options.
 Gain is the hit rate minus that expected rate. Results are reported in two
-layers. A confirmed clue clears the core thresholds, survives Benjamini-Hochberg
-correction, and has the same direction in both split halves and in every source
-paper present. A possible clue has positive gain on at least three questions but
-does not clear the strict gates. The second layer exists for students who would
-otherwise guess at random, because a small positive gain can still be worth a
-try. It is never presented as proof of a writer's habit.
+layers. A confirmed clue clears the core thresholds in whichever direction the
+gap points, survives two-sided Benjamini-Hochberg correction, and has the same
+sign in both split halves and in every source paper present. A possible clue has
+a directional gain of at least five points on three or more questions but does
+not clear the strict gates. The second layer exists for students who would
+otherwise guess at random, because a small gain in either direction can still be
+worth a try. It is never presented as proof of a writer's habit.
 """
 
 import json
@@ -103,8 +104,17 @@ def load_json(path: str, source: str) -> List[Question]:
     questions = []
     for item in payload:
         answer = item.get("ans") or item.get("answer")
-        options = item.get("opts") or item.get("options") or {}
-        if not answer or len(options) < 2:
+        raw_options = item.get("opts") or item.get("options") or {}
+        options = {str(k).upper(): _clean(v) for k, v in raw_options.items()}
+        if answer is None:
+            continue
+        key = str(answer).strip().upper()
+        if len(key) != 1 or key not in options:
+            raise ValueError(
+                "question %s: ans must be a single option letter, got %r"
+                % (item.get("n", item.get("number", "?")), answer)
+            )
+        if len(options) < 2:
             continue
         stem = item.get("stem_clean") or item.get("stem") or ""
         questions.append(
@@ -112,8 +122,8 @@ def load_json(path: str, source: str) -> List[Question]:
                 source=source,
                 number=int(item.get("n", item.get("number", 0))),
                 stem=_clean(stem),
-                options={str(k).upper(): _clean(v) for k, v in options.items()},
-                answer=str(answer).upper(),
+                options=options,
+                answer=key,
                 lo=_clean(item.get("lo", "")),
             )
         )
@@ -178,7 +188,7 @@ def evaluate(
 ) -> Result:
     """Evaluate one rule with core thresholds and stability gates."""
     n, hits, baseline, rate, lift, z = _compute(rows, rule)
-    core = n >= min_n and lift >= lift_min and z > z_min
+    core = n >= min_n and abs(lift) >= lift_min and abs(z) > z_min
 
     by_source = {}
     source_lifts = []
@@ -203,9 +213,9 @@ def evaluate(
     reasons = []
     if n < min_n:
         reasons.append("n")
-    if lift < lift_min:
+    if abs(lift) < lift_min:
         reasons.append("lift")
-    if z <= z_min:
+    if abs(z) <= z_min:
         reasons.append("z")
     if sources_checked and not sources_ok:
         reasons.append("source")
@@ -231,10 +241,10 @@ def evaluate(
 
 
 def benjamini_hochberg(results: Sequence[Result], alpha: float = 0.05) -> List[Result]:
-    """Attach one-sided BH q-values and reject rules above alpha."""
+    """Attach two-sided BH q-values and reject rules above alpha."""
     if not results:
         return list(results)
-    p_values = [0.5 * math.erfc(r.z / math.sqrt(2.0)) for r in results]
+    p_values = [math.erfc(abs(r.z) / math.sqrt(2.0)) for r in results]
     order = sorted(range(len(results)), key=lambda i: p_values[i])
     m = len(results)
     adjusted = [1.0] * m
@@ -257,14 +267,20 @@ def train_holdout(
     rule: Callable[[Question], Iterable[str]],
     train_frac: float = 0.6,
     seed: int = 0,
+    rule_factory: Optional[Callable[[Sequence[Question]], Callable[[Question], Iterable[str]]]] = None,
     **kwargs,
 ) -> Dict[str, object]:
-    """Fit on a train slice and confirm on a disjoint holdout slice."""
+    """Fit on a train slice and confirm on a disjoint holdout slice.
+
+    A rule that derives its word list from other questions must be rebuilt
+    from the training slice only; pass a factory for those rules.
+    """
     left, right = _split_parts(rows, seed)
     train_rows = left[: max(1, int(len(left) * train_frac))]
     holdout_rows = left[int(len(left) * train_frac) :] + right
-    train = evaluate(train_rows, name, rule, seed=seed, **kwargs)
-    holdout = evaluate(holdout_rows, name, rule, seed=seed, **kwargs)
+    fit_rule = rule_factory(train_rows) if rule_factory else rule
+    train = evaluate(train_rows, name, fit_rule, seed=seed, **kwargs)
+    holdout = evaluate(holdout_rows, name, fit_rule, seed=seed, **kwargs)
     confirmed = (
         train.accepted
         and holdout.accepted
@@ -315,18 +331,21 @@ def format_results(results: Sequence[Result], weak_min_n: int = 3,
 def format_student_picks(results: Sequence[Result], weak_min_n: int = 3,
                          weak_gain: float = 0.05) -> str:
     """List actionable clues with a plain-language warning."""
+    thin = [r for r in results if tier_of(r, weak_min_n, weak_gain) == "thin"]
     ranked = sorted(
         [r for r in results if tier_of(r, weak_min_n, weak_gain)
          in ("confirmed", "possible")],
         key=lambda r: abs(r.net_lift),
         reverse=True,
     )
-    if not ranked:
+    if not ranked and not thin:
         return "no clue beat blind guessing in this bank"
     lines = [
         "clues worth a try when you do not know the answer "
         "(small samples may be luck, never override real knowledge):"
     ]
+    if not ranked:
+        lines = ["no clue cleared the possible bar in this bank"]
     for r in ranked:
         lines.append(
             "  %-24s %s  gain %+.3f  chance %.3f  hit %.3f  n %d  [%s]"
@@ -334,7 +353,6 @@ def format_student_picks(results: Sequence[Result], weak_min_n: int = 3,
                r.net_lift, r.baseline, r.hit_rate, r.n,
                tier_of(r, weak_min_n, weak_gain))
         )
-    thin = [r for r in results if tier_of(r, weak_min_n) == "thin"]
     if thin:
         lines.append(
             "too little data to rely on: "

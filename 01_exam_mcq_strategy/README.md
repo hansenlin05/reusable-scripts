@@ -10,14 +10,14 @@ Guessing is worked out for each question. If a rule marks two of four options, r
 
 | Label | Meaning |
 |---|---|
-| confirmed | Beats guessing, survives correction for testing many clues, and points the same way in both halves and in every paper supplied |
-| possible | Beats guessing on at least 3 questions but does not clear the strict checks |
-| thin | Beats guessing on 1 or 2 questions only |
-| none | Does not beat guessing |
+| confirmed | Clears every strict check in its direction: at least 10 points of gain, correction for many clues, and the same sign in both halves and in every paper supplied |
+| possible | At least 5 points of gain in one direction on at least 3 questions, but one or more strict checks failed |
+| thin | A directional gap under 5 points, or on fewer than 3 questions |
+| none | No gap between hit rate and chance |
 
-A student can use a confirmed clue as a tiebreak and may try a possible clue when the answer is unknown. A thin clue is only an observation. The first version printed only confirmed rules, which ignored the student's actual situation. Both layers are now reported, with the weaker one clearly marked.
+A student can use a confirmed clue as a tiebreak and may try a possible clue when the answer is unknown. A thin clue is only an observation. The first version printed only confirmed rules, which ignored the student's actual situation. Both layers are now reported, with the weaker one clearly marked. A negative gap means the options fitting the clue are right less often than chance; the tool reports those as avoid, and the same checks apply in that direction.
 
-The strict checks are: at least 5 questions, at least 10 percentage points above guessing, correction for testing many clues at once, and the same direction in both halves and in every paper. An optional train and holdout check gives a stricter test on a fresh slice of questions.
+The strict checks are: at least 5 questions, at least 10 percentage points from guessing in one direction, correction for testing many clues at once, and the same sign in both halves and in every paper. An optional train and holdout check gives a stricter test on a fresh slice of questions.
 
 ## Run it
 

@@ -57,6 +57,10 @@ def _words(text: str) -> set:
     return set(re.findall(r"[a-z]{5,}", text.lower()))
 
 
+def _tokens(text: str) -> set:
+    return set(re.findall(r"[a-z]+", text.lower()))
+
+
 def _keyword_echo(question: Question) -> List[str]:
     """Flag options holding a stem word that no other option holds."""
     stem = _words(question.stem) - STOPWORDS
@@ -158,7 +162,7 @@ def _opposite_pair(question: Question) -> List[str]:
 
 def _no_absolute(question: Question) -> List[str]:
     return [k for k, v in question.options.items()
-            if not any(w in v.lower().split() for w in ABSOLUTE)]
+            if not any(w in _tokens(v) for w in ABSOLUTE)]
 
 
 def _cross_echo_rule(rows):
@@ -190,9 +194,9 @@ RULES: Dict[str, Callable[[Question], List[str]]] = {
     "negative first number": lambda q: _by_number(q, lambda x: x < 0),
     "multiple of five": lambda q: _by_number(q, lambda x: x == int(x) and int(x) % 5 == 0),
     "contains zero": lambda q: _by_text(q, lambda v: bool(re.search(r"\b0\b", v))),
-    "hedge wording": lambda q: _by_text(q, lambda v: any(w in v.split() for w in HEDGE)),
-    "absolute wording": lambda q: _by_text(q, lambda v: any(w in v.split() for w in ABSOLUTE)),
-    "negative wording": lambda q: _by_text(q, lambda v: any(w in v.split() for w in NEGATION)),
+    "hedge wording": lambda q: _by_text(q, lambda v: any(w in _tokens(v) for w in HEDGE)),
+    "absolute wording": lambda q: _by_text(q, lambda v: any(w in _tokens(v) for w in ABSOLUTE)),
+    "negative wording": lambda q: _by_text(q, lambda v: any(w in _tokens(v) for w in NEGATION)),
     "all/none above": lambda q: _by_text(
         q, lambda v: "all of the above" in v or "none of the above" in v
     ),
@@ -245,8 +249,10 @@ def main() -> None:
             result.split_half["same_direction"]
         ))
         if args.holdout:
+            factory = _cross_echo_rule if result.name == "cross-question word echo" else None
             check = train_holdout(
-                questions, result.name, rules[result.name], seed=args.seed
+                questions, result.name, rules[result.name],
+                seed=args.seed, rule_factory=factory,
             )
             print("  train/holdout confirmed %s" % check["confirmed"])
 

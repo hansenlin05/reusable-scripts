@@ -28,8 +28,8 @@ def _words(text: str) -> Set[str]:
     return set(re.findall(r"[a-z]{4,}", text.lower())) - STOPWORDS
 
 
-def _raw(text: str) -> List[str]:
-    return text.lower().split()
+def _raw(text: str) -> Set[str]:
+    return set(re.findall(r"[a-z]+", text.lower()))
 
 
 def features(bank: Sequence[dict]) -> List[str]:
@@ -96,8 +96,8 @@ def _stat(assign: Sequence[Set[str]], flags: Dict[int, List[str]], bank: Sequenc
     hits = 0
     flagged_count = 0
     chance_total = 0.0
-    for question, correct in zip(bank, assign):
-        mark = flags[question["n"]]
+    for i, (question, correct) in enumerate(zip(bank, assign)):
+        mark = flags[i]
         flagged_count += len(mark)
         chance_total += len(mark) * len(correct) / len(question["opts"])
         hits += sum(1 for k in mark if k in correct)
@@ -147,7 +147,7 @@ def main() -> None:
 
     rows = []
     for feature in features(bank):
-        flags = {q["n"]: flagged(q, feature, bank) for q in bank}
+        flags = {i: flagged(q, feature, bank) for i, q in enumerate(bank)}
         if not any(flags.values()):
             continue
         observed = _stat([set(q["correct"]) for q in bank], flags, bank)
@@ -155,7 +155,7 @@ def main() -> None:
         p_hi = sum(1 for x in null if x >= observed - 1e-12) / len(null)
         p_lo = sum(1 for x in null if x <= observed + 1e-12) / len(null)
         p = min(1.0, 2 * min(p_hi, p_lo))
-        n = sum(1 for q in bank if len(flags[q["n"]]) > 0)
+        n = sum(1 for marks in flags.values() if marks)
         rows.append({"name": feature, "n": n, "gain": observed,
                      "p": p, "p_hi": p_hi, "q": 1.0})
 
