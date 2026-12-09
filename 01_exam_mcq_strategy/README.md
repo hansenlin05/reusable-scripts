@@ -2,7 +2,7 @@
 
 ## What this does
 
-This folder checks a past exam paper for guessing clues. A clue is a simple rule about the options, such as "the answer is A" or "the answer is the longest option". The tool asks whether the rule finds the right answer more often than random guessing would. It is meant for a student who has not studied and wants to gain a few marks, not for proving how an examiner writes papers.
+This folder checks a past exam paper or a set of in-class poll responses for guessing clues. A clue is a simple rule about the options, such as "the answer is A" or "the answer is the longest option". A poll clue uses the class vote counts instead. The tool asks whether the rule finds the right answer more often than random guessing would. It is meant for a student who has not studied and wants to gain a few marks, not for proving how an examiner writes papers.
 
 Guessing is worked out for each question. If a rule marks two of four options, random guessing would be right half the time. A rule that is right 60% of the time is stronger than guessing. A rule that is right 50% of the time is not.
 
@@ -31,6 +31,9 @@ python run_checks.py --pe1 paper_one.md --pe2 paper_two.json --alpha 0.05 --hold
 
 # select-all-that-apply questions
 python multi_checks.py --bank multi_questions.json --alpha 0.05
+
+# in-class poll responses
+python poll_checks.py --bank poll_questions.json
 ```
 
 The output shows one row per clue. `n` is the number of questions the clue applies to. `chance` is the guessing rate. `hit rate` is how often the clue finds the answer. `gain` is the gap between the two. `p` and `q` show how unusual the gain is. `tier` is the label from the table above. A short list of usable clues is printed at the end.
@@ -43,6 +46,8 @@ The JSON reader expects an array of objects with `n`, `opts`, `ans`, `stem`, and
 
 The multi-select reader expects `n`, `opts`, `correct` as a list of letters, and `stem`. Each option is judged on its own, so the number of right answers is never guessed in advance.
 
+The poll reader expects `n`, `correct` as a list of letters, and `votes` as a map from each option letter to its vote count. `n_opts` is optional and is inferred when absent.
+
 ## What the rules look at
 
 | Group | Clues |
@@ -53,6 +58,9 @@ The multi-select reader expects `n`, `opts`, `correct` as a list of letters, and
 | Wording | hedge words, no hedge words, absolute words, no absolute words, negative words, all or none above, words shared with the stem, words reused from another question stem |
 | Option pairs | options that have a contrasting twin |
 | Per word | any content word in at least two options |
+| Poll consensus | most-voted option, top two options, least-voted option, top k options, option-level vote share |
+
+The poll check does not use question text. It compares the vote share of correct and incorrect options, and it shuffles the keyed options within each question to see how often a random key would look as good. A poll result describes what the class knew after teaching or discussion, not a habit of the examiner.
 
 The wording and length families follow published testwiseness and item quality guidance. Letter rhymes were dropped because published guidance and large banks disagree about them. These clues flag possibilities for review. They do not prove that a setter meant to leave a clue.
 
