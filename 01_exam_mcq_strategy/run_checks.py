@@ -49,6 +49,69 @@ def _by_number(question: Question, predicate: Callable[[float], bool]) -> List[s
     ]
 
 
+_VALUE = re.compile(r"^[+-]?\d[\d,]*\.?\d*$")
+
+
+def _numeric_values(question: Question) -> Dict[str, float]:
+    """Return values only when every option is a single plain number."""
+    values: Dict[str, float] = {}
+    for letter, text in question.options.items():
+        clean = text.strip()
+        if not _VALUE.fullmatch(clean):
+            return {}
+        values[letter] = float(clean.replace(",", ""))
+    return values
+
+
+def _closest_to_mean(question: Question) -> List[str]:
+    values = _numeric_values(question)
+    if len(values) < 2:
+        return []
+    mean = sum(values.values()) / len(values)
+    low = min(abs(v - mean) for v in values.values())
+    return [k for k, v in values.items() if abs(abs(v - mean) - low) < 1e-9]
+
+
+def _closest_to_median(question: Question) -> List[str]:
+    values = _numeric_values(question)
+    if len(values) < 2:
+        return []
+    ordered = sorted(values.values())
+    mid = len(ordered) // 2
+    median = ordered[mid] if len(ordered) % 2 else (ordered[mid - 1] + ordered[mid]) / 2
+    low = min(abs(v - median) for v in values.values())
+    return [k for k, v in values.items() if abs(abs(v - median) - low) < 1e-9]
+
+
+def _middle_numeric_rank(question: Question) -> List[str]:
+    values = _numeric_values(question)
+    if len(values) < 4:
+        return []
+    low, high = min(values.values()), max(values.values())
+    return [k for k, v in values.items() if low < v < high]
+
+
+def _answer_is_sum(question: Question) -> List[str]:
+    values = _numeric_values(question)
+    if len(values) < 3:
+        return []
+    letters = list(values)
+    marked = []
+    for target in letters:
+        for i in letters:
+            if i == target:
+                continue
+            for j in letters:
+                if j == target or j == i:
+                    continue
+                if abs(values[i] + values[j] - values[target]) < 1e-9:
+                    marked.append(target)
+                    break
+            if target in marked:
+                break
+    return marked
+
+
 def _by_text(question: Question, predicate: Callable[[str], bool]) -> List[str]:
     return [k for k, v in question.options.items() if predicate(v.lower())]
 
@@ -194,6 +257,10 @@ RULES: Dict[str, Callable[[Question], List[str]]] = {
     "negative first number": lambda q: _by_number(q, lambda x: x < 0),
     "multiple of five": lambda q: _by_number(q, lambda x: x == int(x) and int(x) % 5 == 0),
     "contains zero": lambda q: _by_text(q, lambda v: bool(re.search(r"\b0\b", v))),
+    "closest to mean": _closest_to_mean,
+    "closest to median": _closest_to_median,
+    "middle numeric rank": _middle_numeric_rank,
+    "answer is sum of two others": _answer_is_sum,
     "hedge wording": lambda q: _by_text(q, lambda v: any(w in _tokens(v) for w in HEDGE)),
     "absolute wording": lambda q: _by_text(q, lambda v: any(w in _tokens(v) for w in ABSOLUTE)),
     "negative wording": lambda q: _by_text(q, lambda v: any(w in _tokens(v) for w in NEGATION)),

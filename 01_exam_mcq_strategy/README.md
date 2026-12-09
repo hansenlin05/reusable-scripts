@@ -34,6 +34,9 @@ python multi_checks.py --bank multi_questions.json --alpha 0.05
 
 # in-class poll responses
 python poll_checks.py --bank poll_questions.json
+
+# extra stability checks for numeric clues
+python stability.py --pe2 paper_two.json --trials 10000 --rule "closest to mean"
 ```
 
 The output shows one row per clue. `n` is the number of questions the clue applies to. `chance` is the guessing rate. `hit rate` is how often the clue finds the answer. `gain` is the gap between the two. `p` and `q` show how unusual the gain is. `tier` is the label from the table above. A short list of usable clues is printed at the end.
@@ -54,7 +57,7 @@ The poll reader expects `n`, `correct` as a list of letters, and `votes` as a ma
 |---|---|
 | Answer position | A, B, C, D, and the overall share of each position |
 | Option length | longest, shortest, longest with ties, middle, neither longest nor shortest |
-| Numbers | odd, negative, a multiple of five, contains zero |
+| Numbers | odd, negative, a multiple of five, contains zero, closest to mean, closest to median, middle numeric rank, answer is sum of two others |
 | Wording | hedge words, no hedge words, absolute words, no absolute words, negative words, all or none above, words shared with the stem, words reused from another question stem |
 | Option pairs | options that have a contrasting twin |
 | Per word | any content word in at least two options |
@@ -62,7 +65,9 @@ The poll reader expects `n`, `correct` as a list of letters, and `votes` as a ma
 
 The poll check does not use question text. It compares the vote share of correct and incorrect options, and it shuffles the keyed options within each question to see how often a random key would look as good. A poll result describes what the class knew after teaching or discussion, not a habit of the examiner.
 
-The wording and length families follow published testwiseness and item quality guidance. Letter rhymes were dropped because published guidance and large banks disagree about them. These clues flag possibilities for review. They do not prove that a setter meant to leave a clue.
+The wording and length families follow published testwiseness and item quality guidance. Letter rhymes were dropped because published guidance and large banks disagree about them. Numeric rules run only when every option is a plain number, so they do not affect word-based questions. These clues flag possibilities for review. They do not prove that a setter meant to leave a clue.
+
+`stability.py` adds checks that the main table does not print. A permutation test shuffles answer letters within each question. Leave-one-out shows whether one question drives the gain. The overlap-free helper measures a rule after questions already explained by a related rule are removed. A clue should keep its direction under these checks before it is used as a tiebreak.
 
 ## Where the older work lives
 
