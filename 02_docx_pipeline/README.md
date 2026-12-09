@@ -4,13 +4,15 @@
 
 These scripts edit text in a Word file without rebuilding the file from scratch. They also check that the page numbers shown in the contents page still match a rendered PDF.
 
-Three jobs are covered:
+Five jobs are covered:
 
 | Script | Job |
 |---|---|
 | `docx_text_edits.py` | Replace phrases with a checked number of hits |
 | `docx_toc_backfill.py` | Correct one cached page number in a contents entry |
 | `verify_toc_pages.py` | Compare cached page numbers with a rendered PDF |
+| `docx_layout_fix.py` | Change style line spacing and paragraph alignment with hit-count checks |
+| `audit_front_matter.py` | Report front-matter alignment, indentation, and unfilled placeholders |
 
 ## Why run-aware replacement matters
 
@@ -34,7 +36,32 @@ python docx_toc_backfill.py --src input.docx --dst output.docx \
 
 # check all cached page numbers against the rendered PDF
 python verify_toc_pages.py --docx input.docx --pdf input.pdf --offset 5 --start 6
+
+# inspect front matter: style, alignment, indent, placeholders
+python audit_front_matter.py --docx input.docx --body-heading "1 Introduction"
+
+# style spacing and paragraph alignment from a checked config
+python docx_layout_fix.py --src input.docx --dst output.docx --config layout.json
 ```
+
+`layout.json` example:
+
+```json
+{
+  "style_line": [
+    {"style": "PaperCaption", "from": "240", "to": "360"}
+  ],
+  "align": [
+    {"style": "PaperCaption", "prefix": "Table 1. Cross-country",
+     "not_ends_digit": true, "jc": "left", "firstLine": "0"}
+  ],
+  "line": [
+    {"prefix": "Notes. Standard errors", "from": "240", "to": "360"}
+  ]
+}
+```
+
+Rules accept `style`, `prefix`, `expected`, `require_suffix`, `not_ends_digit`, and `require_pageref`. Every rule defaults to one hit and stops before writing if the count is wrong. The `not_ends_digit` filter separates a body caption from a front-matter list entry with the same prefix and a trailing page number.
 
 Input paths sit near the top of each script as defaults. They can also be passed on the command line as shown above.
 
