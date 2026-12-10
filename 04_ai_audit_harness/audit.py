@@ -10,12 +10,17 @@ look at the line.
 Usage:
     python audit.py --root <repository>
     python audit.py --root . --format json
+    python audit.py --root . --strict
+    python audit.py --root . --advisory-rule source-identifier
     python audit.py --root . --stop-slop <path>/scan.mjs --deslopper <path>/src
 
-Exit codes: 0 clean or advisory only, 1 at least one error, 2 bad arguments.
+Exit codes: 0 clean or advisory only, 1 at least one error (or a warning with
+--strict), 2 infrastructure failure or bad arguments. Exit code 2 means no
+trustworthy result was produced, not that the repository passed.
 """
 
 import argparse
+import fnmatch
 import json
 import os
 import re
@@ -24,6 +29,7 @@ import sys
 
 TEXT_EXTENSIONS = {".md", ".markdown", ".rst", ".txt"}
 SKIP_DIRS = {".git", "node_modules", "archive", "data", "outputs", "build", "dist"}
+WAIVER_FILE = ".audit-waivers.json"
 
 CJK = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]")
 NON_ASCII_PUNCT = re.compile(r"[\u2018\u2019\u201c\u201d\u00a0]")
@@ -122,7 +128,7 @@ def check_history(root, out):
             check=True,
         )
     except (OSError, subprocess.CalledProcessError):
-        add(out, "error", "history", ".", 0, "", "could not read git history")
+        add(out, "infra", "history", ".", 0, "", "could not read git history")
         return
     subjects = []
     for line in result.stdout.splitlines():
@@ -147,6 +153,87 @@ def check_spelling(root, out):
                         "house style prefers " + preferred)
 
 
+def load_waivers(out, root, explicit):
+    """Load named waivers. Every entry needs an id, rule and reason.
+
+    A path is a glob over repository relative paths. An empty path means all
+    paths. A malformed file is an infrastructure failure, never a waiver.
+    """
+    candidates = [explicit] if explicit else [os.path.join(root, WAIVER_FILE)]
+    entries = []
+    for candidate in candidates:
+        if not os.path.isfile(candidate):
+            if explicit:
+                add(out, "infra", "waiver-config", ".", 0, "",
+                    "waiver file not found: " + candidate)
+            continue
+        try:
+            with open(candidate, "r", encoding="utf-8") as handle:
+                data = json.load(handle)
+        except (OSError, ValueError) as exc:
+            add(out, "infra", "waiver-config", ".", 0, "",
+                "cannot read waiver file: " + str(exc))
+            continue
+        if isinstance(data, dict):
+            data = data.get("waivers", [])
+        if not isinstance(data, list):
+            add(out, "infra", "waiver-config", ".", 0, "",
+                "waiver file must hold a list of objects")
+            continue
+        for index, item in enumerate(data):
+            if not isinstance(item, dict):
+                add(out, "infra", "waiver-config", ".", 0, "",
+                    "waiver entry " + str(index) + " is not an object")
+                continue
+            missing = [key for key in ("id", "rule", "reason")
+                       if not str(item.get(key, "")).strip()]
+            if missing:
+                add(out, "infra", "waiver-config", ".", 0, "",
+                    "waiver entry " + str(index) + " lacks: " + ", ".join(missing))
+                continue
+            entries.append({
+                "id": str(item["id"]).strip(),
+                "rule": str(item["rule"]).strip(),
+                "path": str(item.get("path", "*")).replace("\\", "/"),
+                "reason": str(item["reason"]).strip(),
+            })
+    return entries
+
+
+def apply_waivers(out, waivers):
+    """Downgrade a matched finding to advisory and record the reason.
+
+    Stale waivers are reported so they can be removed. Infrastructure
+    failures are never waivable, because they mean the check did not run.
+    """
+    used = set()
+    for item in out:
+        if item["severity"] not in ("error", "warning"):
+            continue
+        for index, waiver in enumerate(waivers):
+            if waiver["rule"] != item["check"]:
+                continue
+            if not fnmatch.fnmatch(item["path"], waiver["path"]):
+                continue
+            item["severity"] = "advisory"
+            item["waiver"] = waiver["id"]
+            item["detail"] += " [waived by " + waiver["id"] + ": " + waiver["reason"] + "]"
+            used.add(index)
+            break
+    for index, waiver in enumerate(waivers):
+        if index not in used:
+            add(out, "warning", "waiver-unused", ".", 0, "",
+                "waiver " + waiver["id"] + " matched no finding; remove it")
+
+
+def apply_advisory_rules(out, names):
+    """Downgrade whole checks on request. Defaults stay unchanged."""
+    for item in out:
+        if item["check"] in names and item["severity"] in ("error", "warning"):
+            item["severity"] = "advisory"
+            item["detail"] += " [advisory by rule]"
+
+
 def run_external(root, out, stop_slop, deslopper):
     """Delegate comment and prose checks when the external tools are supplied."""
     if stop_slop:
@@ -156,7 +243,7 @@ def run_external(root, out, stop_slop, deslopper):
                 encoding="utf-8", errors="replace", timeout=120,
             )
             if result.returncode not in (0, 1):
-                add(out, "error", "stop-ai-slop", ".", 0, "",
+                add(out, "infra", "stop-ai-slop", ".", 0, "",
                     "scanner failed: " + result.stderr.strip()[:200])
             else:
                 for line in result.stdout.splitlines():
@@ -172,7 +259,7 @@ def run_external(root, out, stop_slop, deslopper):
                         add(out, "warning", "stop-ai-slop", ".", 0, line,
                             "external comment finding")
         except (OSError, subprocess.TimeoutExpired) as exc:
-            add(out, "error", "stop-ai-slop", ".", 0, "", str(exc))
+            add(out, "infra", "stop-ai-slop", ".", 0, "", str(exc))
     else:
         add(out, "skip", "stop-ai-slop", ".", 0, "", "tool path not supplied")
 
@@ -185,7 +272,7 @@ def run_external(root, out, stop_slop, deslopper):
                 text=True, encoding="utf-8", errors="replace", env=env, timeout=120,
             )
             if result.returncode not in (0, 1):
-                add(out, "error", "deslopper", ".", 0, "",
+                add(out, "infra", "deslopper", ".", 0, "",
                     "scanner failed: " + result.stderr.strip()[:200])
             else:
                 for line in result.stdout.splitlines():
@@ -199,7 +286,7 @@ def run_external(root, out, stop_slop, deslopper):
                         add(out, "warning", "deslopper", ".", 0, line,
                             "external prose finding")
         except (OSError, subprocess.TimeoutExpired) as exc:
-            add(out, "error", "deslopper", ".", 0, "", str(exc))
+            add(out, "infra", "deslopper", ".", 0, "", str(exc))
     else:
         add(out, "skip", "deslopper", ".", 0, "", "source path not supplied")
 
@@ -214,6 +301,8 @@ def render(out, fmt, strict):
                 location += ":" + str(item["line"])
             print("%-8s %-20s %-55s %s" % (
                 item["severity"].upper(), item["check"], location, item["detail"]))
+    if any(x["severity"] == "infra" for x in out):
+        return 2
     if any(x["severity"] == "error" for x in out):
         return 1
     if strict and any(x["severity"] == "warning" for x in out):
@@ -226,32 +315,39 @@ def main(argv=None):
     parser.add_argument("--root", default=".", help="repository to check")
     parser.add_argument("--format", choices=("text", "json"), default="text")
     parser.add_argument("--strict", action="store_true",
-                        help="treat warnings as errors")
+                        help="treat warnings as failures; advisory findings never fail")
     parser.add_argument("--stop-slop", default="",
-                        help="path to stop-ai-slop scan.mjs, optional")
+                        help="path to stop-ai-slop skill/scripts/scan.mjs")
     parser.add_argument("--deslopper", default="",
-                        help="path to deslopper src directory, optional")
+                        help="path to the deslopper src directory")
     parser.add_argument("--no-external", action="store_true",
                         help="do not report skipped external tools")
     parser.add_argument("--ignore-path", action="append", default=[],
                         help="path prefix to drop from findings, repeatable")
+    parser.add_argument("--waivers", default="",
+                        help="waiver file; defaults to .audit-waivers.json in the root")
+    parser.add_argument("--advisory-rule", action="append", default=[],
+                        help="check name to downgrade to advisory, repeatable")
     args = parser.parse_args(argv)
-
-    root = os.path.abspath(args.root)
-    if not os.path.isdir(root):
-        parser.error("root is not a directory: " + root)
+    if not os.path.isdir(args.root):
+        parser.error("root is not a directory: " + args.root)
 
     out = findings()
-    check_prose(root, out)
-    check_history(root, out)
-    check_spelling(root, out)
-    run_external(root, out, args.stop_slop, args.deslopper)
+    check_prose(args.root, out)
+    check_history(args.root, out)
+    check_spelling(args.root, out)
+    run_external(args.root, out, args.stop_slop, args.deslopper)
+
     if args.no_external:
         out = [x for x in out if x["check"] not in ("stop-ai-slop", "deslopper")]
     if args.ignore_path:
         out = [x for x in out if not any(
             x["path"] == prefix or x["path"].startswith(prefix.rstrip("/") + "/")
             for prefix in args.ignore_path)]
+
+    waivers = load_waivers(out, args.root, args.waivers)
+    apply_waivers(out, waivers)
+    apply_advisory_rules(out, set(args.advisory_rule))
     return render(out, args.format, args.strict)
 
 

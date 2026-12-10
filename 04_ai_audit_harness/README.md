@@ -26,12 +26,43 @@ python audit.py --root <repository>
 python audit.py --root . --format json
 python audit.py --root . --strict
 python audit.py --root . --ignore-path .gitignore
+python audit.py --root . --advisory-rule source-identifier
+python audit.py --root . --waivers <path>/audit-waivers.json
 python audit.py --root . --stop-slop <path>/scan.mjs --deslopper <path>/src
 ```
 
-Exit code 0 means clean or advisory only. Exit code 1 means at least one error, or a warning when `--strict` is set. Exit code 2 means bad arguments.
+Exit code 0 means clean or advisory only. Exit code 1 means at least one error, or a warning with `--strict`. Exit code 2 means an infrastructure failure or bad arguments. Advisory findings never fail a run, even under `--strict`. Infrastructure failure means no trustworthy result was produced, so it is never treated as a pass.
 
 Optional tool paths are machine details, so they are arguments, not constants in the script. `stop-ai-slop` needs Node.js and the path to `skill/scripts/scan.mjs`. `deslopper` needs the path to its `src` directory.
+
+## Severity tiers
+
+| Tier | Meaning |
+|---|---|
+| error | House rule broken. Fails the run. |
+| warning | Needs a human read. Fails only with `--strict`. |
+| advisory | Visible but never fails, even with `--strict`. Used for waived findings and for checks downgraded with `--advisory-rule`. |
+| skip | External tool not supplied. No evidence either way. |
+| infra | A check could not run. Exit code 2. Not waivable. |
+
+The default `phrase-dash` severity is error and stays error. `--advisory-rule` exists for a deliberate, local decision. It does not change the shipped default and does not touch the writing rule.
+
+## Named waivers
+
+Put `.audit-waivers.json` in the repository root, or pass `--waivers <path>`. Each entry needs an `id`, a `rule` and a `reason`. A `path` is a glob over repository relative paths. An omitted path means all paths.
+
+```json
+[
+  {
+    "id": "quoted-source",
+    "rule": "cjk-prose",
+    "path": "docs/notes.md",
+    "reason": "verbatim quotation, kept for provenance"
+  }
+]
+```
+
+A waiver downgrades a matching finding to advisory and records the reason in the report. Infrastructure findings cannot be waived, because they mean the check did not run. Unused waivers are reported as `waiver-unused` so stale entries get removed. A missing or malformed waiver file is an infrastructure failure.
 
 ## Why not build a detector
 
