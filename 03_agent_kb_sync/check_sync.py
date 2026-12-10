@@ -13,6 +13,7 @@ never as passing.
 """
 
 import argparse
+import datetime
 import hashlib
 import os
 import re
@@ -33,6 +34,12 @@ MIRRORS = {
     "GENKB_00_readme.md": ("general-reusable-knowledge", "README.md"),
     "GENKB_LAYERING.md": ("general-reusable-knowledge", "LAYERING.md"),
     "GENKB_01_quick_reference.md": ("general-reusable-knowledge", "quick-reference.md"),
+}
+
+# Entries that are distilled by hand rather than copied, so they are checked for
+# presence but never rebuilt from a source file.
+DISTILLED = {
+    "AGENT_SHARED_KNOWLEDGE_MAP.md": ("agent-shared-knowledge", "README.md"),
 }
 
 # Entries that follow a naming pattern rather than a fixed table.
@@ -57,6 +64,10 @@ def record(status, name, detail=""):
 
 def run(args, cwd=None):
     return subprocess.run(args, cwd=cwd, capture_output=True, text=True)
+
+
+def date_stamp():
+    return datetime.date.today().isoformat()
 
 
 def discover(root):
@@ -136,55 +147,75 @@ def check_skill(repos, skill_dir):
         record("FAIL", "skill copy", "deployed copy differs from the committed blob")
 
 
-def mirror_sources(repos):
-    """Return mirror file name to source path for every clone that is present."""
-    mapping = {}
+def mirror_plan(repos):
+    """Return mirror name to (repository, source path relative to it, absolute path).
+
+    The plan is derived from what the clones actually contain, so a source file
+    added to either repository produces a mirror requirement automatically. A
+    hand-written list would silently under-report, which is how eleven mirrors
+    went missing while the check still reported success.
+    """
+    plan = {}
     for mirror, (repo, rel) in MIRRORS.items():
         if repo in repos:
-            mapping[mirror] = os.path.join(repos[repo], rel)
-    return mapping
-
-
-def resolve_pattern_mirror(name, repos):
+            plan[mirror] = (repo, rel, os.path.join(repos[repo], rel))
     for prefix, (repo, template) in PATTERN_MIRRORS:
-        if not name.startswith(prefix) or repo not in repos:
+        if repo not in repos:
             continue
-        stem = name[len(prefix):-3]
-        if prefix.startswith("GENKB_topics_"):
-            stem = stem.replace("_", "-")
-        return os.path.join(repos[repo], template.format(name=stem))
-    return None
+        base = os.path.split(template.format(name="x"))[0]
+        directory = os.path.join(repos[repo], base) if base else repos[repo]
+        if not os.path.isdir(directory):
+            continue
+        for entry in sorted(os.listdir(directory)):
+            if not entry.endswith(".md") or entry == "README.md":
+                continue
+            stem = entry[:-3]
+            mirror_stem = stem.replace("-", "_") if prefix.startswith("GENKB_topics_") else stem
+            mirror = prefix + mirror_stem + ".md"
+            rel = template.format(name=stem)
+            plan[mirror] = (repo, rel, os.path.join(repos[repo], rel))
+    return plan
 
 
 def check_mirrors(repos, cache):
-    """Compare each cached mirror body against its source file."""
+    """Compare every expected mirror against its source file.
+
+    The loop walks the expected plan, not the cache, so a mirror that was never
+    built is a failure rather than an absence nobody notices.
+    """
     if not cache or not os.path.isdir(cache):
         record("SKIP", "mirrors", "no mirror cache directory given or found")
         return
-    fixed = mirror_sources(repos)
+    plan = mirror_plan(repos)
+    if not plan:
+        record("SKIP", "mirrors", "no repository visible, cannot derive the expected set")
+        return
     checked = 0
     stale = 0
-    for name in sorted(os.listdir(cache)):
-        if not name.endswith(".md"):
-            continue
-        source = fixed.get(name) or resolve_pattern_mirror(name, repos)
-        if not source:
-            continue
-        checked += 1
+    for name in sorted(plan):
+        repo, rel, source = plan[name]
+        cached = os.path.join(cache, name)
         if not os.path.isfile(source):
-            record("FAIL", "mirror " + name, "source file missing")
+            record("FAIL", "mirror " + name, "source file missing: " + rel)
             stale += 1
             continue
-        body = body_of(os.path.join(cache, name))
+        if not os.path.isfile(cached):
+            record("FAIL", "mirror " + name, "no cached copy, never built")
+            stale += 1
+            continue
+        checked += 1
+        body = body_of(cached)
         with open(source, "rb") as handle:
             origin = handle.read().decode("utf-8", errors="replace").replace("\r\n", "\n")
         if body == origin:
             continue
         stale += 1
         record("FAIL", "mirror " + name, "delta {:d} chars".format(len(origin) - len(body)))
-    if checked == 0:
-        record("SKIP", "mirrors", "cache holds no recognised mirror")
-    elif stale == 0:
+    for name in sorted(DISTILLED):
+        if not os.path.isfile(os.path.join(cache, name)):
+            record("FAIL", "distilled " + name, "no cached copy, never built")
+            stale += 1
+    if stale == 0:
         record("PASS", "mirrors", "{} files match their source".format(checked))
 
 

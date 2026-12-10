@@ -4,7 +4,7 @@ This repository holds scripts that can be used again in other projects. Each top
 
 The first folder is `01_exam_mcq_strategy`. It checks past multiple-choice papers and in-class poll responses for clues that might help a student guess. A clue is kept only if it shows a stable gap from random guessing in one direction and points the same way when the questions are split into smaller groups. The tool reads four-option papers from Markdown and papers with other option counts from JSON.
 
-The third folder is `03_agent_kb_sync`. It checks that the GitHub repositories, the deployed agent skill, and the cached mirror copies of the knowledge base still agree, and that no clone carries a plaintext token. It exits non-zero when anything is out of step.
+The third folder is `03_agent_kb_sync`. It checks that the GitHub repositories, the deployed agent skill, and the cached mirror copies of the knowledge base still agree, and that no clone carries a plaintext token. It exits non-zero when anything is out of step. The same folder holds `build_mirrors.py`, which assembles the mirror copies from the source files so a rebuild cannot miss one.
 
 Keep input paths near the top of a script. Describe the expected data in the folder README. Course papers, answer keys, and personal data do not belong in this repository.
 
