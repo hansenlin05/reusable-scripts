@@ -7,3 +7,5 @@ The first folder is `01_exam_mcq_strategy`. It checks past multiple-choice paper
 The third folder is `03_agent_kb_sync`. It checks that the GitHub repositories, the deployed agent skill, and the cached mirror copies of the knowledge base still agree, and that no clone carries a plaintext token. It exits non-zero when anything is out of step.
 
 Keep input paths near the top of a script. Describe the expected data in the folder README. Course papers, answer keys, and personal data do not belong in this repository.
+
+The fourth folder is `04_ai_audit_harness`. It checks delivery rules that public AI-text scanners do not know about: language residue in English prose, source identifiers, provenance wording in commit history, spelling consistency, and dash use. It delegates comment and prose checks to existing tools when their paths are supplied. It never claims to identify authorship.
