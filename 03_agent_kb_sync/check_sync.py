@@ -1,0 +1,230 @@
+"""Check that the shared knowledge repositories, the skill copy, and the mirror cache agree.
+
+Run this at three points: when a session starts, after every push, and once a week.
+It reports one line per check and exits non-zero if anything is out of step.
+
+Usage:
+    python check_sync.py --root "path holding the repository clones"
+    python check_sync.py --root . --cache ima_mirror_cache --skill-dir "path to the deployed skill"
+
+The script finds clones by repository name from their git remote, so no machine
+path is stored in the repository. Anything it cannot see is reported as skipped,
+never as passing.
+"""
+
+import argparse
+import hashlib
+import os
+import re
+import subprocess
+import sys
+
+# Repository name to the file that holds the authoritative copy of the ritual.
+RITUAL_SOURCE = ("agent-shared-knowledge", "KB_RITUAL_SKILL.md")
+
+# Mirror file name to the repository and path it is built from. This mapping is a
+# contract between the repositories, not a machine detail, so it lives in code.
+MIRRORS = {
+    "AGENTKB_00_preferences.md": ("agent-shared-knowledge", "PREFERENCES.md"),
+    "AGENTKB_03_pitfalls.md": ("agent-shared-knowledge", "PITFALLS.md"),
+    "AGENTKB_04_github_collaboration.md": ("agent-shared-knowledge", "GITHUB_AND_COLLABORATION.md"),
+    "AGENTKB_05_agent_precision.md": ("agent-shared-knowledge", "AGENT_PRECISION.md"),
+    "AGENTKB_KB_RITUAL.md": ("agent-shared-knowledge", "KB_RITUAL_SKILL.md"),
+    "GENKB_00_readme.md": ("general-reusable-knowledge", "README.md"),
+    "GENKB_LAYERING.md": ("general-reusable-knowledge", "LAYERING.md"),
+    "GENKB_01_quick_reference.md": ("general-reusable-knowledge", "quick-reference.md"),
+}
+
+# Entries that follow a naming pattern rather than a fixed table.
+PATTERN_MIRRORS = (
+    ("GENKB_topics_", ("general-reusable-knowledge", "topics/{name}.md")),
+    ("WEBRES_", ("web-research", "{name}.md")),
+)
+
+# A mirror carries a header before the body. The body starts after the first blank
+# line following the four header lines.
+HEADER_LINES = 4
+
+CREDENTIAL_PATTERN = re.compile(r"ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}")
+
+results = []
+
+
+def record(status, name, detail=""):
+    results.append((status, name, detail))
+    print("{:<6} {:<52} {}".format(status, name, detail))
+
+
+def run(args, cwd=None):
+    return subprocess.run(args, cwd=cwd, capture_output=True, text=True)
+
+
+def discover(root):
+    """Map repository name to its clone directory by reading git remotes."""
+    found = {}
+    if not os.path.isdir(root):
+        return found
+    for entry in sorted(os.listdir(root)):
+        path = os.path.join(root, entry)
+        if not os.path.isdir(os.path.join(path, ".git")):
+            continue
+        remote = run(["git", "-C", path, "config", "--get", "remote.origin.url"])
+        if remote.returncode != 0:
+            continue
+        name = os.path.basename(remote.stdout.strip().rstrip("/"))
+        if name.endswith(".git"):
+            name = name[:-4]
+        found[name] = path
+    return found
+
+
+def body_of(path):
+    """Return the mirror body with line endings normalised."""
+    with open(path, "rb") as handle:
+        data = handle.read()
+    parts = data.split(b"\n", HEADER_LINES)
+    body = parts[HEADER_LINES] if len(parts) > HEADER_LINES else b""
+    return body.decode("utf-8", errors="replace").replace("\r\n", "\n")
+
+
+def check_repositories(repos):
+    """Compare each clone against the freshly fetched remote."""
+    if not repos:
+        record("SKIP", "repositories", "no clone found under the root")
+        return
+    for name in sorted(repos):
+        path = repos[name]
+        fetch = run(["git", "-C", path, "fetch", "origin", "main", "-q"])
+        if fetch.returncode != 0:
+            record("FAIL", "fetch " + name, fetch.stderr.strip()[:60])
+            continue
+        head = run(["git", "-C", path, "rev-parse", "HEAD"]).stdout.strip()
+        remote = run(["git", "-C", path, "rev-parse", "origin/main"]).stdout.strip()
+        dirty = run(["git", "-C", path, "status", "--porcelain"]).stdout.strip()
+        if head != remote:
+            record("FAIL", "sync " + name, "local {} remote {}".format(head[:7], remote[:7]))
+        elif dirty:
+            record("FAIL", "tree " + name, "uncommitted changes")
+        else:
+            record("PASS", "sync " + name, head[:7])
+
+
+def check_skill(repos, skill_dir):
+    """Compare the deployed skill against the committed blob, ignoring CRLF."""
+    if RITUAL_SOURCE[0] not in repos:
+        record("SKIP", "skill copy", "agent repository not found")
+        return
+    if not skill_dir or not os.path.isdir(skill_dir):
+        record("SKIP", "skill copy", "deployed skill directory not given or missing")
+        return
+    blob = run(
+        ["git", "-C", repos[RITUAL_SOURCE[0]], "show", "origin/main:" + RITUAL_SOURCE[1]]
+    )
+    if blob.returncode != 0:
+        record("FAIL", "skill copy", "cannot read the committed blob")
+        return
+    committed = hashlib.sha256(blob.stdout.encode()).hexdigest()
+    local_path = os.path.join(skill_dir, "SKILL.md")
+    if not os.path.isfile(local_path):
+        record("FAIL", "skill copy", "SKILL.md missing in the deployed directory")
+        return
+    with open(local_path, "rb") as handle:
+        deployed = handle.read().decode("utf-8", errors="replace").replace("\r\n", "\n")
+    if hashlib.sha256(deployed.encode()).hexdigest() == committed:
+        record("PASS", "skill copy", committed[:12])
+    else:
+        record("FAIL", "skill copy", "deployed copy differs from the committed blob")
+
+
+def mirror_sources(repos):
+    """Return mirror file name to source path for every clone that is present."""
+    mapping = {}
+    for mirror, (repo, rel) in MIRRORS.items():
+        if repo in repos:
+            mapping[mirror] = os.path.join(repos[repo], rel)
+    return mapping
+
+
+def resolve_pattern_mirror(name, repos):
+    for prefix, (repo, template) in PATTERN_MIRRORS:
+        if not name.startswith(prefix) or repo not in repos:
+            continue
+        stem = name[len(prefix):-3]
+        if prefix.startswith("GENKB_topics_"):
+            stem = stem.replace("_", "-")
+        return os.path.join(repos[repo], template.format(name=stem))
+    return None
+
+
+def check_mirrors(repos, cache):
+    """Compare each cached mirror body against its source file."""
+    if not cache or not os.path.isdir(cache):
+        record("SKIP", "mirrors", "no mirror cache directory given or found")
+        return
+    fixed = mirror_sources(repos)
+    checked = 0
+    stale = 0
+    for name in sorted(os.listdir(cache)):
+        if not name.endswith(".md"):
+            continue
+        source = fixed.get(name) or resolve_pattern_mirror(name, repos)
+        if not source:
+            continue
+        checked += 1
+        if not os.path.isfile(source):
+            record("FAIL", "mirror " + name, "source file missing")
+            stale += 1
+            continue
+        body = body_of(os.path.join(cache, name))
+        with open(source, "rb") as handle:
+            origin = handle.read().decode("utf-8", errors="replace").replace("\r\n", "\n")
+        if body == origin:
+            continue
+        stale += 1
+        record("FAIL", "mirror " + name, "delta {:d} chars".format(len(origin) - len(body)))
+    if checked == 0:
+        record("SKIP", "mirrors", "cache holds no recognised mirror")
+    elif stale == 0:
+        record("PASS", "mirrors", "{} files match their source".format(checked))
+
+
+def check_credentials(repos):
+    """Scan every clone for a plaintext token."""
+    if not repos:
+        record("SKIP", "credentials", "no clone found")
+        return
+    hits = 0
+    for name in sorted(repos):
+        grep = run(
+            ["grep", "-rniE", CREDENTIAL_PATTERN.pattern, "--exclude-dir=.git", "."],
+            cwd=repos[name],
+        )
+        if grep.stdout.strip():
+            hits += 1
+            record("FAIL", "credentials in " + name, grep.stdout.strip().splitlines()[0][:60])
+    if hits == 0:
+        record("PASS", "credentials", "no plaintext token in any clone")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", default=".", help="directory holding the repository clones")
+    parser.add_argument("--cache", default="", help="directory holding the local mirror copies")
+    parser.add_argument("--skill-dir", default="", help="directory holding the deployed SKILL.md")
+    args = parser.parse_args()
+
+    repos = discover(args.root)
+    check_repositories(repos)
+    check_skill(repos, args.skill_dir)
+    check_mirrors(repos, args.cache)
+    check_credentials(repos)
+
+    failed = sum(1 for status, _, _ in results if status == "FAIL")
+    skipped = sum(1 for status, _, _ in results if status == "SKIP")
+    print()
+    print("{} checks, {} failed, {} skipped".format(len(results), failed, skipped))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
