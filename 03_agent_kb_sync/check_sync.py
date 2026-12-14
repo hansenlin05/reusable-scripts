@@ -31,6 +31,7 @@ MIRRORS = {
     "AGENTKB_04_github_collaboration.md": ("agent-shared-knowledge", "GITHUB_AND_COLLABORATION.md"),
     "AGENTKB_05_agent_precision.md": ("agent-shared-knowledge", "AGENT_PRECISION.md"),
     "AGENTKB_KB_RITUAL.md": ("agent-shared-knowledge", "KB_RITUAL_SKILL.md"),
+    "AGENTKB_SKILL_INVENTORY.md": ("agent-shared-knowledge", "SKILL_INVENTORY.md"),
     "GENKB_00_readme.md": ("general-reusable-knowledge", "README.md"),
     "GENKB_LAYERING.md": ("general-reusable-knowledge", "LAYERING.md"),
     "GENKB_01_quick_reference.md": ("general-reusable-knowledge", "quick-reference.md"),
