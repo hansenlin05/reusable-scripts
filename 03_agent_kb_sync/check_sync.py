@@ -28,6 +28,12 @@ RITUAL_SOURCE = ("agent-shared-knowledge", "KB_RITUAL_SKILL.md")
 MIRRORS = {
     "AGENTKB_00_preferences.md": ("agent-shared-knowledge", "PREFERENCES.md"),
     "AGENTKB_03_pitfalls.md": ("agent-shared-knowledge", "PITFALLS.md"),
+    "AGENTKB_03a_data_statistics.md": ("agent-shared-knowledge", "pitfalls/data-and-statistics.md"),
+    "AGENTKB_03b_documents_deliverables.md": ("agent-shared-knowledge", "pitfalls/documents-and-deliverables.md"),
+    "AGENTKB_03c_tooling_environment.md": ("agent-shared-knowledge", "pitfalls/tooling-and-environment.md"),
+    "AGENTKB_03d_files_cloud_sync.md": ("agent-shared-knowledge", "pitfalls/files-cloud-and-sync.md"),
+    "AGENTKB_03e_collab_credentials.md": ("agent-shared-knowledge", "pitfalls/collaboration-and-credentials.md"),
+    "AGENTKB_03f_mirrors_automations.md": ("agent-shared-knowledge", "pitfalls/mirrors-and-automations.md"),
     "AGENTKB_04_github_collaboration.md": ("agent-shared-knowledge", "GITHUB_AND_COLLABORATION.md"),
     "AGENTKB_05_agent_precision.md": ("agent-shared-knowledge", "AGENT_PRECISION.md"),
     "AGENTKB_KB_RITUAL.md": ("agent-shared-knowledge", "KB_RITUAL_SKILL.md"),
