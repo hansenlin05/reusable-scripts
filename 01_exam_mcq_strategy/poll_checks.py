@@ -1,4 +1,4 @@
-"""Check whether the class majority points at the right answer.
+"""Check whether the audience majority points at the right answer.
 
 Input is a JSON array. Each item needs ``n``, ``correct`` (a list of
 letters), ``votes`` (letter -> count), and optionally ``n_opts``. Question
@@ -122,7 +122,7 @@ def tier(p: float, gain: float, n: int) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bank", required=True, help="JSON array with n, correct, votes")
-    parser.add_argument("--seed", type=int, default=406)
+    parser.add_argument("--seed", type=int, default=2024)
     args = parser.parse_args()
 
     rows = json.loads(Path(args.bank).read_text(encoding="utf-8"))
