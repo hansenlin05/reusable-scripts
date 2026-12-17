@@ -120,8 +120,14 @@ def check_rules(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--pe1", help="markdown question bank")
-    parser.add_argument("--pe2", help="JSON question bank")
+    parser.add_argument(
+        "--bank", "--pe2", dest="bank",
+        help="JSON question bank (one single-answer question per object)",
+    )
+    parser.add_argument(
+        "--markdown", "--pe1", dest="markdown",
+        help="markdown question bank with ## Q<number> blocks",
+    )
     parser.add_argument("--rule", action="append", help="rule name; repeat for several")
     parser.add_argument("--trials", type=int, default=10000)
     parser.add_argument("--seed", type=int, default=0)
@@ -130,10 +136,10 @@ def main() -> None:
     from run_checks import RULES
 
     rows = []
-    if args.pe1:
-        rows.extend(load_markdown(args.pe1, "paper_one"))
-    if args.pe2:
-        rows.extend(load_json(args.pe2, "paper_two"))
+    if args.markdown:
+        rows.extend(load_markdown(args.markdown, "markdown_bank"))
+    if args.bank:
+        rows.extend(load_json(args.bank, "json_bank"))
     if not rows:
         parser.error("provide at least one question bank")
 
