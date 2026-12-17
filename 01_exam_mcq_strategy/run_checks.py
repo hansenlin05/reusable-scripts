@@ -276,18 +276,24 @@ RULES: Dict[str, Callable[[Question], List[str]]] = {
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--pe1", help="markdown question bank")
-    parser.add_argument("--pe2", help="JSON question bank")
+    parser.add_argument(
+        "--bank", "--pe2", dest="bank",
+        help="JSON question bank (one single-answer question per object)",
+    )
+    parser.add_argument(
+        "--markdown", "--pe1", dest="markdown",
+        help="markdown question bank with ## Q<number> blocks",
+    )
     parser.add_argument("--seed", type=int, default=0, help="split-half random seed")
     parser.add_argument("--alpha", type=float, default=0.05, help="BH FDR level")
     parser.add_argument("--holdout", action="store_true", help="add train/holdout check")
     args = parser.parse_args()
 
     questions = []
-    if args.pe1:
-        questions.extend(load_markdown(args.pe1, "paper_one"))
-    if args.pe2:
-        questions.extend(load_json(args.pe2, "paper_two"))
+    if args.markdown:
+        questions.extend(load_markdown(args.markdown, "markdown_bank"))
+    if args.bank:
+        questions.extend(load_json(args.bank, "json_bank"))
     if not questions:
         parser.error("provide at least one question bank")
 
