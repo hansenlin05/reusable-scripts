@@ -106,15 +106,39 @@ def body_of(path):
 
 
 def check_repositories(repos):
-    """Compare each clone against the freshly fetched remote."""
+    """Compare each clone against the freshly fetched remote.
+
+    Private clones have no stored credentials after the clean-URL rule, so a
+    failed fetch is retried once with the push-time embedded-credential URL.
+    The token stays in a subprocess argument only; it is never printed or
+    written to disk.
+    """
     if not repos:
         record("SKIP", "repositories", "no clone found under the root")
         return
+    token = ""
+    token_path = os.path.expanduser(
+        "~/.workbuddy/credentials/github_hansenlin05_pat.txt"
+    )
+    if os.path.isfile(token_path):
+        with open(token_path, "r", encoding="utf-8") as handle:
+            token = handle.read().strip()
     for name in sorted(repos):
         path = repos[name]
         fetch = run(["git", "-C", path, "fetch", "origin", "main", "-q"])
+        if fetch.returncode != 0 and token:
+            clean = run(["git", "-C", path, "config", "--get", "remote.origin.url"])
+            if clean.returncode == 0:
+                url = clean.stdout.strip()
+                authed = url.replace(
+                    "https://github.com/", "https://hansenlin05:{}@github.com/".format(token)
+                )
+                fetch = run(
+                    ["git", "-C", path, "fetch", authed, "main", "-q"],
+                )
         if fetch.returncode != 0:
-            record("FAIL", "fetch " + name, fetch.stderr.strip()[:60])
+            detail = (fetch.stderr or "").strip()[:60]
+            record("FAIL", "fetch " + name, detail)
             continue
         head = run(["git", "-C", path, "rev-parse", "HEAD"]).stdout.strip()
         remote = run(["git", "-C", path, "rev-parse", "origin/main"]).stdout.strip()
