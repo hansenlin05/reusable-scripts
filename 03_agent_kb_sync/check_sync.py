@@ -227,7 +227,12 @@ def check_mirrors(repos, cache):
 
 
 def check_credentials(repos):
-    """Scan every clone for a plaintext token."""
+    """Scan every clone for a plaintext token.
+
+    Two surfaces: tracked/untracked files (grep excluding .git) and the clone's
+    own git metadata. A token embedded in a remote URL lives in .git/config as
+    plaintext forever, so the config files are read directly.
+    """
     if not repos:
         record("SKIP", "credentials", "no clone found")
         return
@@ -240,8 +245,16 @@ def check_credentials(repos):
         if grep.stdout.strip():
             hits += 1
             record("FAIL", "credentials in " + name, grep.stdout.strip().splitlines()[0][:60])
+        config = os.path.join(repos[name], ".git", "config")
+        if os.path.isfile(config):
+            with open(config, "r", encoding="utf-8", errors="replace") as handle:
+                for line in handle:
+                    if CREDENTIAL_PATTERN.search(line) or "://hansenlin05:" in line:
+                        hits += 1
+                        record("FAIL", "credentials in " + name, "token embedded in .git/config remote")
+                        break
     if hits == 0:
-        record("PASS", "credentials", "no plaintext token in any clone")
+        record("PASS", "credentials", "no plaintext token in any clone or remote URL")
 
 
 def main():
