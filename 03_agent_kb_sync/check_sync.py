@@ -23,6 +23,11 @@ import sys
 # Repository name to the file that holds the authoritative copy of the ritual.
 RITUAL_SOURCE = ("agent-shared-knowledge", "KB_RITUAL_SKILL.md")
 
+# Standing-surface budget for the authoritative ritual file. An instruction
+# file that only ever grows degrades adherence to every rule it carries, so
+# growth must be a conscious trade against retiring or merging old rules.
+RITUAL_BUDGET_BYTES = 25600
+
 # Mirror file name to the repository and path it is built from. This mapping is a
 # contract between the repositories, not a machine detail, so it lives in code.
 MIRRORS = {
@@ -281,6 +286,32 @@ def check_credentials(repos):
         record("PASS", "credentials", "no plaintext token in any clone or remote URL")
 
 
+def check_budget(repos):
+    """Enforce the standing-surface budget on the authoritative ritual file.
+
+    The check reads the working-tree copy, the version about to be deployed,
+    so a breach is caught before push rather than after.
+    """
+    if RITUAL_SOURCE[0] not in repos:
+        record("SKIP", "budget", "agent repository not found")
+        return
+    path = os.path.join(repos[RITUAL_SOURCE[0]], RITUAL_SOURCE[1])
+    if not os.path.isfile(path):
+        record("FAIL", "budget", "authoritative ritual file missing")
+        return
+    size = os.path.getsize(path)
+    if size > RITUAL_BUDGET_BYTES:
+        record(
+            "FAIL",
+            "budget",
+            "{} bytes exceeds the {:d}-byte cap; retire or merge before adding".format(
+                size, RITUAL_BUDGET_BYTES
+            ),
+        )
+    else:
+        record("PASS", "budget", "{} of {:d} bytes".format(size, RITUAL_BUDGET_BYTES))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", default=".", help="directory holding the repository clones")
@@ -291,6 +322,7 @@ def main():
     repos = discover(args.root)
     check_repositories(repos)
     check_skill(repos, args.skill_dir)
+    check_budget(repos)
     check_mirrors(repos, args.cache)
     check_credentials(repos)
 

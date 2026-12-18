@@ -16,6 +16,8 @@ CHECKS = [
     ("render", "render_risk_scan.py"),
     ("snapshot", "snapshot_guard.py"),
     ("table", "table_structure_check.py"),
+    ("anchor", "rule_anchor_check.py"),
+    ("credential", "credential_scan.py"),
 ]
 
 
