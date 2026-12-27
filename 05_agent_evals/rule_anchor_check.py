@@ -35,7 +35,12 @@ def main():
     target = sys.argv[1]
     candidates = []
     if os.path.isfile(target):
-        candidates.append(target)
+        base = os.path.basename(target)
+        parent = os.path.basename(os.path.dirname(target))
+        parent_l = parent.lower()
+        ritual_dir = RULE_FILE_HINT.lower() in parent_l or "kb-ritual" in parent_l
+        if base.startswith(RULE_FILE_HINT) or (base == "SKILL.md" and ritual_dir):
+            candidates.append(target)
     elif os.path.isdir(target):
         candidates = [
             os.path.join(target, entry)
