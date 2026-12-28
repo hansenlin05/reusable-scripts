@@ -14,6 +14,7 @@ never as passing.
 
 import argparse
 import datetime
+import glob
 import hashlib
 import os
 import re
@@ -27,6 +28,21 @@ RITUAL_SOURCE = ("agent-shared-knowledge", "KB_RITUAL_SKILL.md")
 # file that only ever grows degrades adherence to every rule it carries, so
 # growth must be a conscious trade against retiring or merging old rules.
 RITUAL_BUDGET_BYTES = 25600
+
+# Two semantic mirrors have sources outside the public knowledge repositories:
+# the private relay index and the compact user-level memory. The user directory
+# id is not machine specific; resolve the profile from HOME rather than storing
+# an absolute path in the repository.
+LOCAL_MEMORY_MIRROR = "AGENTKB_WORKBUDDY_LOCAL_MEMORY_CURRENT.md"
+RELAY_INDEX_MIRROR = "AGENTKB_TASK_RELAY_ACTIVE.md"
+
+
+def local_memory_path():
+    pattern = os.path.join(
+        os.path.expanduser("~"), ".workbuddy", "user-*-personal", "MEMORY.md"
+    )
+    matches = sorted(glob.glob(pattern))
+    return matches[0] if matches else ""
 
 # Mirror file name to the repository and path it is built from. This mapping is a
 # contract between the repositories, not a machine detail, so it lives in code.
@@ -183,7 +199,7 @@ def check_skill(repos, skill_dir):
         record("FAIL", "skill copy", "deployed copy differs from the committed blob")
 
 
-def mirror_plan(repos):
+def mirror_plan(repos, local_memory=""):
     """Return mirror name to (repository, source path relative to it, absolute path).
 
     The plan is derived from what the clones actually contain, so a source file
@@ -210,10 +226,16 @@ def mirror_plan(repos):
             mirror = prefix + mirror_stem + ".md"
             rel = template.format(name=stem)
             plan[mirror] = (repo, rel, os.path.join(repos[repo], rel))
+    if "task-relay" in repos:
+        relay = os.path.join(repos["task-relay"], "ACTIVE.md")
+        plan[RELAY_INDEX_MIRROR] = ("task-relay", "ACTIVE.md", relay)
+    memory = local_memory or local_memory_path()
+    if memory and os.path.isfile(memory):
+        plan[LOCAL_MEMORY_MIRROR] = ("local-user-memory", "MEMORY.md", memory)
     return plan
 
 
-def check_mirrors(repos, cache):
+def check_mirrors(repos, cache, local_memory=""):
     """Compare every expected mirror against its source file.
 
     The loop walks the expected plan, not the cache, so a mirror that was never
@@ -222,7 +244,7 @@ def check_mirrors(repos, cache):
     if not cache or not os.path.isdir(cache):
         record("SKIP", "mirrors", "no mirror cache directory given or found")
         return
-    plan = mirror_plan(repos)
+    plan = mirror_plan(repos, local_memory)
     if not plan:
         record("SKIP", "mirrors", "no repository visible, cannot derive the expected set")
         return
@@ -317,13 +339,16 @@ def main():
     parser.add_argument("--root", default=".", help="directory holding the repository clones")
     parser.add_argument("--cache", default="", help="directory holding the local mirror copies")
     parser.add_argument("--skill-dir", default="", help="directory holding the deployed SKILL.md")
+    parser.add_argument(
+        "--local-memory", default="", help="path to user-level MEMORY.md; resolved from HOME if omitted"
+    )
     args = parser.parse_args()
 
     repos = discover(args.root)
     check_repositories(repos)
     check_skill(repos, args.skill_dir)
     check_budget(repos)
-    check_mirrors(repos, args.cache)
+    check_mirrors(repos, args.cache, args.local_memory)
     check_credentials(repos)
 
     failed = sum(1 for status, _, _ in results if status == "FAIL")
