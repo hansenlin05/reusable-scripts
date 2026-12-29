@@ -6,6 +6,7 @@ It reports one line per check and exits non-zero if anything is out of step.
 Usage:
     python check_sync.py --root "path holding the repository clones"
     python check_sync.py --root . --cache ima_mirror_cache --skill-dir "path to the deployed skill"
+    python check_sync.py --root . --cache ima_mirror_cache --path-index "workspace PATH_INDEX.md"
 
 The script finds clones by repository name from their git remote, so no machine
 path is stored in the repository. Anything it cannot see is reported as skipped,
@@ -35,6 +36,7 @@ RITUAL_BUDGET_BYTES = 25600
 # an absolute path in the repository.
 LOCAL_MEMORY_MIRROR = "AGENTKB_WORKBUDDY_LOCAL_MEMORY_CURRENT.md"
 RELAY_INDEX_MIRROR = "AGENTKB_TASK_RELAY_ACTIVE.md"
+RELAY_PATH_INDEX_MIRROR = "AGENTKB_PATH_INDEX.md"
 
 
 def local_memory_path():
@@ -200,6 +202,32 @@ def check_skill(repos, skill_dir):
         record("FAIL", "skill copy", "deployed copy differs from the committed blob")
 
 
+def check_path_index(repos, deployed_path):
+    """Compare the deployed workspace PATH_INDEX.md against the committed blob.
+
+    The authoritative index lives in the private task-relay repository; the copy
+    at the important-files workspace root is the deployed copy that sessions
+    read. They must carry the same text, ignoring line-ending differences.
+    """
+    if "task-relay" not in repos:
+        record("SKIP", "path index", "task-relay repository not found")
+        return
+    if not deployed_path or not os.path.isfile(deployed_path):
+        record("SKIP", "path index", "deployed PATH_INDEX.md not given or missing")
+        return
+    blob = run(["git", "-C", repos["task-relay"], "show", "origin/main:PATH_INDEX.md"])
+    if blob.returncode != 0:
+        record("FAIL", "path index", "cannot read the committed blob")
+        return
+    committed = hashlib.sha256(blob.stdout.encode()).hexdigest()
+    with open(deployed_path, "rb") as handle:
+        deployed = handle.read().decode("utf-8", errors="replace").replace("\r\n", "\n")
+    if hashlib.sha256(deployed.encode()).hexdigest() == committed:
+        record("PASS", "path index", committed[:12])
+    else:
+        record("FAIL", "path index", "deployed copy differs from the committed blob")
+
+
 def mirror_plan(repos, local_memory=""):
     """Return mirror name to (repository, source path relative to it, absolute path).
 
@@ -230,6 +258,9 @@ def mirror_plan(repos, local_memory=""):
     if "task-relay" in repos:
         relay = os.path.join(repos["task-relay"], "ACTIVE.md")
         plan[RELAY_INDEX_MIRROR] = ("task-relay", "ACTIVE.md", relay)
+        path_index = os.path.join(repos["task-relay"], "PATH_INDEX.md")
+        if os.path.isfile(path_index):
+            plan[RELAY_PATH_INDEX_MIRROR] = ("task-relay", "PATH_INDEX.md", path_index)
     memory = local_memory or local_memory_path()
     if memory and os.path.isfile(memory):
         plan[LOCAL_MEMORY_MIRROR] = ("local-user-memory", "MEMORY.md", memory)
@@ -343,11 +374,15 @@ def main():
     parser.add_argument(
         "--local-memory", default="", help="path to user-level MEMORY.md; resolved from HOME if omitted"
     )
+    parser.add_argument(
+        "--path-index", default="", help="path to the deployed workspace PATH_INDEX.md; skipped if omitted"
+    )
     args = parser.parse_args()
 
     repos = discover(args.root)
     check_repositories(repos)
     check_skill(repos, args.skill_dir)
+    check_path_index(repos, args.path_index)
     check_budget(repos)
     check_mirrors(repos, args.cache, args.local_memory)
     check_credentials(repos)
