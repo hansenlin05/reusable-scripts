@@ -165,7 +165,9 @@ def check_repositories(repos):
             record("FAIL", "fetch " + name, detail)
             continue
         head = run(["git", "-C", path, "rev-parse", "HEAD"]).stdout.strip()
-        remote = run(["git", "-C", path, "rev-parse", "origin/main"]).stdout.strip()
+        # FETCH_HEAD is the tip just fetched; the origin/main tracking ref is not
+        # advanced when the credential fallback fetches by URL.
+        remote = run(["git", "-C", path, "rev-parse", "FETCH_HEAD"]).stdout.strip()
         dirty = run(["git", "-C", path, "status", "--porcelain"]).stdout.strip()
         if head != remote:
             record("FAIL", "sync " + name, "local {} remote {}".format(head[:7], remote[:7]))
@@ -215,7 +217,7 @@ def check_path_index(repos, deployed_path):
     if not deployed_path or not os.path.isfile(deployed_path):
         record("SKIP", "path index", "deployed PATH_INDEX.md not given or missing")
         return
-    blob = run(["git", "-C", repos["task-relay"], "show", "origin/main:PATH_INDEX.md"])
+    blob = run(["git", "-C", repos["task-relay"], "show", "FETCH_HEAD:PATH_INDEX.md"])
     if blob.returncode != 0:
         record("FAIL", "path index", "cannot read the committed blob")
         return
