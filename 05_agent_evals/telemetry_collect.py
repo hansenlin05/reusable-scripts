@@ -1,7 +1,8 @@
 """Collect execution-evidence counts from the daily work logs.
 
 Three log formats are machine-checkable: hook lines ("钩子：<symptom>→命中/
-未命中→读了 <topic>"), independent review lines ("独立回顾：<item>→<evidence>→
+未命中→读了 <topic>" or the internal-stock check "查重：<topic>→命中/
+未命中→读了 <repo>"), independent review lines ("独立回顾：<item>→<evidence>→
 <fix or not executed>"), and eval result lines (a line mentioning evals with
 a PASS/FAIL/SKIP verdict). A month with zero hook lines means the pre-action
 hook rule shows no execution evidence, whatever the rules say. This script
@@ -19,9 +20,9 @@ import os
 import re
 import sys
 
-HOOK = re.compile(r"钩子：")
-HOOK_HIT = re.compile(r"钩子：.*→命中")
-HOOK_MISS = re.compile(r"钩子：.*→未命中")
+HOOK = re.compile(r"钩子：|查重：")
+HOOK_HIT = re.compile(r"(?:钩子：|查重：).*→命中")
+HOOK_MISS = re.compile(r"(?:钩子：|查重：).*→未命中")
 REVIEW = re.compile(r"独立回顾：")
 EVAL = re.compile(r"evals", re.IGNORECASE)
 EVAL_VERDICT = re.compile(r"\bPASS\b|\bFAIL\b|\bSKIP\b", re.IGNORECASE)
